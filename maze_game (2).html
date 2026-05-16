@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAZE // TERMINAL</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@700;900&display=swap');
+
+  :root {
+    --wall:    #0a0a0f;
+    --path:    #12121a;
+    --player:  #00ff88;
+    --goal:    #ffd700;
+    --grid-line: #1e1e2e;
+    --glow-p:  rgba(0,255,136,0.35);
+    --glow-g:  rgba(255,215,0,0.45);
+    --fg:      #c8c8e0;
+    --accent:  #00c8ff;
+    --bg:      #07070f;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--fg);
+    overflow: hidden;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 3px,
+      rgba(0,0,0,0.08) 3px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: clamp(1.1rem, 4vw, 1.8rem);
+    letter-spacing: 0.3em;
+    color: var(--accent);
+    text-shadow: 0 0 12px var(--accent), 0 0 30px rgba(0,200,255,0.3);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .subtitle {
+    font-size: 0.72rem;
+    letter-spacing: 0.25em;
+    color: #445;
+    margin-bottom: 20px;
+    text-transform: uppercase;
+  }
+
+  #game-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  #maze-container {
+    position: relative;
+    border: 1px solid #1e1e3a;
+    box-shadow:
+      0 0 0 1px #0c0c1a,
+      0 0 30px rgba(0,200,255,0.07),
+      0 0 80px rgba(0,0,0,0.8);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--path);
+  }
+
+  canvas {
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  #controls {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .legend {
+    display: flex;
+    gap: 14px;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    color: #445566;
+  }
+
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend .dot {
+    width: 10px; height: 10px; border-radius: 2px;
+    display: inline-block;
+  }
+
+  #restart-btn {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 0.2em;
+    padding: 7px 18px;
+    cursor: pointer;
+    text-transform: uppercase;
+    border-radius: 3px;
+    transition: all 0.15s;
+    text-shadow: 0 0 8px var(--accent);
+    box-shadow: 0 0 10px rgba(0,200,255,0.1);
+  }
+
+  #restart-btn:hover {
+    background: rgba(0,200,255,0.12);
+    box-shadow: 0 0 16px rgba(0,200,255,0.3);
+  }
+
+  .hint {
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    color: #334;
+    text-transform: uppercase;
+  }
+
+  /* WIN OVERLAY */
+  #win-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.82);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  #win-overlay.show { display: flex; }
+
+  #win-box {
+    border: 1px solid var(--goal);
+    padding: 48px 60px;
+    text-align: center;
+    position: relative;
+    background: #08080f;
+    box-shadow: 0 0 60px rgba(255,215,0,0.2), 0 0 120px rgba(255,215,0,0.05);
+    border-radius: 4px;
+    animation: winPop 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards;
+  }
+
+  @keyframes winPop {
+    from { transform: scale(0.6); opacity: 0; }
+    to   { transform: scale(1);   opacity: 1; }
+  }
+
+  #win-box h2 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: clamp(1.8rem, 6vw, 3rem);
+    color: var(--goal);
+    letter-spacing: 0.3em;
+    text-shadow: 0 0 20px var(--goal), 0 0 50px rgba(255,215,0,0.4);
+    animation: flicker 2.5s infinite;
+  }
+
+  @keyframes flicker {
+    0%,95%,100% { opacity: 1; }
+    96%          { opacity: 0.7; }
+    97%          { opacity: 1; }
+    98%          { opacity: 0.5; }
+    99%          { opacity: 1; }
+  }
+
+  #win-box p {
+    margin-top: 10px;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    color: #556;
+    text-transform: uppercase;
+  }
+
+  #win-restart {
+    margin-top: 28px;
+    background: var(--goal);
+    border: none;
+    color: #000;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    padding: 12px 32px;
+    cursor: pointer;
+    border-radius: 3px;
+    text-transform: uppercase;
+    box-shadow: 0 0 20px rgba(255,215,0,0.4);
+    transition: all 0.15s;
+  }
+
+  #win-restart:hover { box-shadow: 0 0 30px rgba(255,215,0,0.6); transform: scale(1.04); }
+
+  /* corner decorations */
+  #win-box::before, #win-box::after {
+    content: '+';
+    position: absolute;
+    color: var(--goal);
+    font-size: 1.2rem;
+    opacity: 0.4;
+  }
+  #win-box::before { top: 8px; left: 12px; }
+  #win-box::after  { bottom: 8px; right: 12px; }
+
+  #step-counter {
+    font-size: 0.7rem;
+    letter-spacing: 0.15em;
+    color: #334466;
+    text-transform: uppercase;
+  }
+  #step-counter span { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <h1>MAZE // TERMINAL</h1>
+  <div class="subtitle">Navigate the grid &mdash; reach the goal</div>
+
+  <div id="maze-container">
+    <canvas id="c"></canvas>
+  </div>
+
+  <div id="controls">
+    <div class="legend">
+      <span><span class="dot" style="background:#2a2a3e;border:1px solid #333"></span> Wall</span>
+      <span><span class="dot" style="background:#12121a;border:1px solid #1e1e2e"></span> Path</span>
+      <span><span class="dot" style="background:#00ff88"></span> You</span>
+      <span><span class="dot" style="background:#ffd700"></span> Goal</span>
+    </div>
+    <button id="restart-btn">⟳ Restart</button>
+  </div>
+
+  <div id="step-counter">Steps: <span id="steps">0</span></div>
+  <div class="hint">Arrow keys or WASD to move</div>
+</div>
+
+<!-- WIN OVERLAY -->
+<div id="win-overlay">
+  <div id="win-box">
+    <h2>YOU WIN!</h2>
+    <p>Maze cleared in <span id="final-steps">0</span> steps</p>
+    <button id="win-restart">Play Again</button>
+  </div>
+</div>
+
+<script>
+// ── MAZE LAYOUT ──────────────────────────────────────────────────────────────
+// 1 = wall (#)   0 = path (.)   2 = goal (G)   player starts at [1][1]
+const MAZE_DEF = [
+  [1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,1,0,0,0,1],
+  [1,0,1,1,0,1,0,1,0,1],
+  [1,0,1,0,0,0,0,1,0,1],
+  [1,0,1,0,1,1,0,1,0,1],
+  [1,0,0,0,0,1,0,0,0,1],
+  [1,1,1,1,0,1,1,1,0,1],
+  [1,0,0,1,0,0,0,1,0,1],
+  [1,0,0,0,0,1,0,0,2,1],
+  [1,1,1,1,1,1,1,1,1,1],
+];
+
+const ROWS = MAZE_DEF.length;
+const COLS = MAZE_DEF[0].length;
+
+// ── RESPONSIVE CELL SIZE ──────────────────────────────────────────────────────
+function calcCell() {
+  const maxW = Math.min(window.innerWidth  - 40, 540);
+  const maxH = Math.min(window.innerHeight - 200, 540);
+  const byW  = Math.floor(maxW / COLS);
+  const byH  = Math.floor(maxH / ROWS);
+  const cell = Math.max(30, Math.min(byW, byH));
+  // Always return a valid finite positive number
+  return (isFinite(cell) && cell > 0) ? cell : 30;
+}
+
+let CELL = calcCell();
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+
+// Safety clamp: ensures a value is a finite number, falling back to `fallback`
+function safe(n, fallback = 0) {
+  return (typeof n === 'number' && isFinite(n)) ? n : fallback;
+}
+
+function resizeCanvas() {
+  CELL = calcCell();
+  canvas.width  = COLS * CELL;
+  canvas.height = ROWS * CELL;
+  // Re-sync pixel positions to current CELL size so animX/animY are never stale
+  if (typeof px === 'number' && typeof py === 'number') {
+    animX = px * CELL;
+    animY = py * CELL;
+  }
+  draw();
+}
+
+// ── STATE ─────────────────────────────────────────────────────────────────────
+let px = 1, py = 1, steps = 0;
+let animX = CELL, animY = CELL;  // pixel offsets; initialised after CELL is known
+let moving = false;
+let targetX = CELL, targetY = CELL;
+let animProgress = 0;
+const ANIM_SPEED = 0.18; // 0..1 per frame
+
+function reset() {
+  px = 1; py = 1;
+  steps = 0;
+  // CELL is always valid here because resizeCanvas() ran before reset()
+  animX = px * CELL;
+  animY = py * CELL;
+  targetX = animX;
+  targetY = animY;
+  animProgress = 0;
+  moving = false;
+  document.getElementById('steps').textContent = '0';
+  document.getElementById('win-overlay').classList.remove('show');
+  draw();
+}
+
+// ── DRAWING ───────────────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const x = c * CELL, y = r * CELL;
+      const cell = MAZE_DEF[r][c];
+
+      if (cell === 1) {
+        // Wall
+        ctx.fillStyle = '#0d0d15';
+        ctx.fillRect(x, y, CELL, CELL);
+
+        // subtle inner bevel
+        ctx.fillStyle = '#0a0a12';
+        ctx.fillRect(x+1, y+1, CELL-2, CELL-2);
+
+        // hash character hint — faint
+        ctx.fillStyle = '#1a1a28';
+        ctx.font = `bold ${Math.floor(CELL*0.45)}px 'Share Tech Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('#', x + CELL/2, y + CELL/2);
+
+      } else {
+        // Path
+        ctx.fillStyle = '#101018';
+        ctx.fillRect(x, y, CELL, CELL);
+
+        // grid dot
+        ctx.fillStyle = '#1c1c2c';
+        ctx.fillRect(x + CELL/2 - 1, y + CELL/2 - 1, 2, 2);
+
+        if (cell === 2) {
+          // Goal glow — all coords guarded against NaN/Infinity
+          const cx2 = safe(x + CELL/2, x);
+          const cy2 = safe(y + CELL/2, y);
+          const gr  = Math.max(1, safe(CELL * 0.72, 20));
+          const g = ctx.createRadialGradient(cx2, cy2, 1, cx2, cy2, gr);
+          g.addColorStop(0, 'rgba(255,215,0,0.25)');
+          g.addColorStop(1, 'transparent');
+          ctx.fillStyle = g;
+          ctx.fillRect(x, y, CELL, CELL);
+
+          // G marker
+          const pad = Math.floor(CELL * 0.2);
+          ctx.fillStyle = 'rgba(255,215,0,0.15)';
+          ctx.beginPath();
+          ctx.roundRect(x+pad, y+pad, CELL-pad*2, CELL-pad*2, 3);
+          ctx.fill();
+
+          ctx.strokeStyle = '#ffd700';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(x+pad, y+pad, CELL-pad*2, CELL-pad*2, 3);
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffd700';
+          ctx.font = `bold ${Math.floor(CELL*0.42)}px 'Orbitron', monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = '#ffd700';
+          ctx.shadowBlur = 10;
+          ctx.fillText('G', x + CELL/2, y + CELL/2);
+          ctx.shadowBlur = 0;
+        }
+      }
+    }
+  }
+
+  // ── Grid lines ──
+  ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+  ctx.lineWidth = 0.5;
+  for (let c = 0; c <= COLS; c++) {
+    ctx.beginPath();
+    ctx.moveTo(c*CELL, 0);
+    ctx.lineTo(c*CELL, canvas.height);
+    ctx.stroke();
+  }
+  for (let r = 0; r <= ROWS; r++) {
+    ctx.beginPath();
+    ctx.moveTo(0, r*CELL);
+    ctx.lineTo(canvas.width, r*CELL);
+    ctx.stroke();
+  }
+
+  // ── Player ──
+  // Guard against stale/NaN animX/animY after resize
+  const rawDrawX = moving ? animX : px * CELL;
+  const rawDrawY = moving ? animY : py * CELL;
+  const drawX = safe(rawDrawX, px * CELL);
+  const drawY = safe(rawDrawY, py * CELL);
+  const halfC    = safe(CELL / 2, 15);
+  const pGlowR   = Math.max(1, safe(CELL * 0.9, 27));
+  const pcx      = drawX + halfC;
+  const pcy      = drawY + halfC;
+
+  // player glow — all args guaranteed finite
+  const pg = ctx.createRadialGradient(pcx, pcy, 1, pcx, pcy, pGlowR);
+  pg.addColorStop(0, 'rgba(0,255,136,0.30)');
+  pg.addColorStop(1, 'transparent');
+  ctx.fillStyle = pg;
+  ctx.fillRect(drawX - CELL*0.4, drawY - CELL*0.4, CELL*1.8, CELL*1.8);
+
+  // player body
+  const pad2 = Math.floor(CELL * 0.18);
+  ctx.fillStyle = '#001a0d';
+  ctx.beginPath();
+  ctx.roundRect(drawX+pad2, drawY+pad2, CELL-pad2*2, CELL-pad2*2, 4);
+  ctx.fill();
+
+  ctx.strokeStyle = '#00ff88';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#00ff88';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.roundRect(drawX+pad2, drawY+pad2, CELL-pad2*2, CELL-pad2*2, 4);
+  ctx.stroke();
+
+  ctx.fillStyle = '#00ff88';
+  ctx.font = `bold ${Math.floor(CELL*0.42)}px 'Orbitron', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = '#00ff88';
+  ctx.shadowBlur = 10;
+  ctx.fillText('P', drawX + CELL/2, drawY + CELL/2);
+  ctx.shadowBlur = 0;
+}
+
+// ── ANIMATION LOOP ────────────────────────────────────────────────────────────
+function loop() {
+  if (moving) {
+    animProgress = Math.min(1, animProgress + ANIM_SPEED);
+    const ease = 1 - Math.pow(1 - animProgress, 3);
+    animX = (px * CELL) + (targetX - px * CELL) * ease;
+    animY = (py * CELL) + (targetY - py * CELL) * ease;
+
+    if (animProgress >= 1) {
+      px = Math.round(targetX / CELL);
+      py = Math.round(targetY / CELL);
+      animX = px * CELL; animY = py * CELL;
+      moving = false;
+
+      if (MAZE_DEF[py][px] === 2) {
+        draw();
+        showWin();
+        return;
+      }
+    }
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+// ── INPUT ─────────────────────────────────────────────────────────────────────
+function tryMove(dr, dc) {
+  if (moving) return;
+  const nr = py + dr, nc = px + dc;
+  if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return;
+  if (MAZE_DEF[nr][nc] === 1) return;
+
+  targetX = nc * CELL;
+  targetY = nr * CELL;
+  animProgress = 0;
+  moving = true;
+  steps++;
+  document.getElementById('steps').textContent = steps;
+}
+
+document.addEventListener('keydown', e => {
+  const map = {
+    ArrowUp: [-1,0], ArrowDown: [1,0], ArrowLeft: [0,-1], ArrowRight: [0,1],
+    w: [-1,0], s: [1,0], a: [0,-1], d: [0,1],
+    W: [-1,0], S: [1,0], A: [0,-1], D: [0,1],
+  };
+  if (map[e.key]) {
+    e.preventDefault();
+    tryMove(...map[e.key]);
+  }
+});
+
+// ── WIN ───────────────────────────────────────────────────────────────────────
+function showWin() {
+  document.getElementById('final-steps').textContent = steps;
+  document.getElementById('win-overlay').classList.add('show');
+}
+
+// ── BUTTONS ───────────────────────────────────────────────────────────────────
+document.getElementById('restart-btn').addEventListener('click', reset);
+document.getElementById('win-restart').addEventListener('click', reset);
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
